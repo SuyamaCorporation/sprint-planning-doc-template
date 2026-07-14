@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>スプリント プランニング</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen p-4">
+<div class="max-w-3xl mx-auto">
+  <h1 class="text-2xl font-bold text-cyan-400 mb-2">スプリント プランニング</h1>
+  <p class="text-gray-400 text-sm mb-4">Agile スプリントの計画・ストーリーポイント管理</p>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+    <div class="bg-gray-800 rounded-xl p-4 space-y-3">
+      <h2 class="font-semibold text-cyan-300">スプリント設定</h2>
+      <div>
+        <label class="text-sm text-gray-400" for="sprintName">スプリント名</label>
+        <input id="sprintName" type="text" class="w-full bg-gray-700 rounded px-3 py-2 mt-1" value="Sprint 1" oninput="save();render()">
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="text-sm text-gray-400" for="startDate">開始日</label>
+          <input id="startDate" type="date" class="w-full bg-gray-700 rounded px-3 py-2 mt-1" oninput="save();render()">
+        </div>
+        <div>
+          <label class="text-sm text-gray-400" for="endDate">終了日</label>
+          <input id="endDate" type="date" class="w-full bg-gray-700 rounded px-3 py-2 mt-1" oninput="save();render()">
+        </div>
+      </div>
+      <div>
+        <label class="text-sm text-gray-400" for="velocity">チームベロシティ（過去平均SP）</label>
+        <input id="velocity" type="number" class="w-full bg-gray-700 rounded px-3 py-2 mt-1" value="40" min="1" oninput="save();render()">
+      </div>
+      <div>
+        <label class="text-sm text-gray-400" for="capacity">今スプリント容量（%）</label>
+        <input id="capacity" type="number" class="w-full bg-gray-700 rounded px-3 py-2 mt-1" value="100" min="0" max="200" oninput="save();render()">
+        <p class="text-xs text-gray-500 mt-1">休暇・欠員がある場合は下げてください</p>
+      </div>
+    </div>
+
+    <div class="bg-gray-800 rounded-xl p-4">
+      <h2 class="font-semibold text-cyan-300 mb-3">スプリント容量サマリ</h2>
+      <div id="summary" class="space-y-3"></div>
+    </div>
+  </div>
+
+  <div class="bg-gray-800 rounded-xl p-4 mb-4">
+    <h2 class="font-semibold text-cyan-300 mb-3">ユーザーストーリー追加</h2>
+    <div class="flex flex-wrap gap-2">
+      <input id="storyTitle" type="text" class="flex-1 min-w-0 bg-gray-700 rounded px-3 py-2" placeholder="ストーリータイトル（例: ユーザー登録機能）">
+      <select id="storyStatus" class="bg-gray-700 rounded px-3 py-2">
+        <option value="todo">Todo</option>
+        <option value="doing">In Progress</option>
+        <option value="done">Done</option>
+      </select>
+      <select id="storyPoints" class="bg-gray-700 rounded px-3 py-2" aria-label="ストーリーポイント">
+        <option value="1">1 SP</option>
+        <option value="2">2 SP</option>
+        <option value="3" selected>3 SP</option>
+        <option value="5">5 SP</option>
+        <option value="8">8 SP</option>
+        <option value="13">13 SP</option>
+        <option value="21">21 SP</option>
+      </select>
+      <button onclick="addStory()" class="bg-cyan-600 hover:bg-cyan-500 px-4 py-2 rounded font-bold transition" aria-label="ストーリーを追加">追加</button>
+    </div>
+  </div>
+
+  <div class="bg-gray-800 rounded-xl p-4 mb-4">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="font-semibold text-cyan-300">バックログ</h2>
+      <div class="flex gap-2">
+        <button onclick="exportMd()" class="bg-gray-700 hover:bg-gray-600 text-sm px-3 py-1 rounded transition" aria-label="Markdownエクスポート">MD出力</button>
+        <button onclick="clearAll()" class="bg-red-900 hover:bg-red-800 text-sm px-3 py-1 rounded transition" aria-label="全クリア">クリア</button>
+      </div>
+    </div>
+    <div id="storyList" class="space-y-2"></div>
+  </div>
+
+  <div id="exportArea" class="hidden bg-gray-900 rounded-xl p-4">
+    <div class="flex items-center justify-between mb-2">
+      <h2 class="font-semibold text-cyan-300">Markdown エクスポート</h2>
+      <button onclick="document.getElementById('exportArea').classList.add('hidden')" class="text-gray-400 hover:text-white" aria-label="閉じる">✕</button>
+    </div>
+    <textarea id="mdOutput" class="w-full bg-gray-800 rounded p-3 text-sm font-mono text-gray-300 h-64" readonly></textarea>
+  </div>
+</div>
+
+<script>
+const STATUS_LABELS = { todo:'📋 Todo', doing:'🔄 In Progress', done:'✅ Done' };
+const STATUS_COLORS = { todo:'bg-gray-600', doing:'bg-blue-700', done:'bg-green-700' };
+
+let d = JSON.parse(localStorage.getItem('sprint_data') || 'null') || {
+  sprintName: 'Sprint 1', startDate:'', endDate:'', velocity:40, capacity:100,
+  stories: []
+};
+
+function save() {
+  d.sprintName = document.getElementById('sprintName').value;
+  d.startDate = document.getElementById('startDate').value;
+  d.endDate = document.getElementById('endDate').value;
+  d.velocity = parseInt(document.getElementById('velocity').value)||40;
+  d.capacity = parseInt(document.getElementById('capacity').value)||100;
+  localStorage.setItem('sprint_data', JSON.stringify(d));
+}
+
+function addStory() {
+  const title = document.getElementById('storyTitle').value.trim();
+  if (!title) return;
+  d.stories.push({
+    id: Date.now(),
+    title,
+    points: parseInt(document.getElementById('storyPoints').value),
+    status: document.getElementById('storyStatus').value
+  });
+  save(); render();
+  document.getElementById('storyTitle').value = '';
+}
+
+function removeStory(id) {
+  d.stories = d.stories.filter(s=>s.id!==id);
+  save(); render();
+}
+
+function setStatus(id, status) {
+  const s = d.stories.find(s=>s.id===id);
+  if (s) { s.status = status; save(); render(); }
+}
+
+function clearAll() {
+  if (!confirm('全ストーリーを削除しますか？')) return;
+  d.stories = []; save(); render();
+}
+
+function render() {
+  // fill inputs from data
+  document.getElementById('sprintName').value = d.sprintName;
+  document.getElementById('startDate').value = d.startDate;
+  document.getElementById('endDate').value = d.endDate;
+  document.getElementById('velocity').value = d.velocity;
+  document.getElementById('capacity').value = d.capacity;
+
+  const cap = Math.round(d.velocity * d.capacity / 100);
+  const totalSP = d.stories.reduce((s,st)=>s+st.points,0);
+  const doneSP = d.stories.filter(st=>st.status==='done').reduce((s,st)=>s+st.points,0);
+  const over = totalSP > cap;
+
+  document.getElementById('summary').innerHTML = `
+    <div class="flex justify-between"><span class="text-sm text-gray-400">容量（調整後）</span><span class="font-bold text-cyan-300">${cap} SP</span></div>
+    <div class="flex justify-between"><span class="text-sm text-gray-400">計画SP合計</span><span class="font-bold ${over?'text-red-400':'text-white'}">${totalSP} SP ${over?'⚠️ 容量超過':''}</span></div>
+    <div class="flex justify-between"><span class="text-sm text-gray-400">完了SP</span><span class="font-bold text-green-400">${doneSP} SP</span></div>
+    <div class="mt-1">
+      <div class="flex justify-between text-xs text-gray-400 mb-1"><span>進捗</span><span>${cap>0?Math.round(doneSP/cap*100):0}%</span></div>
+      <div class="w-full bg-gray-700 rounded-full h-3">
+        <div class="h-3 rounded-full bg-green-500 transition-all" style="width:${cap>0?Math.min(100,doneSP/cap*100):0}%"></div>
+      </div>
+    </div>
+    <div class="flex justify-between"><span class="text-sm text-gray-400">残りSP</span><span class="font-bold">${totalSP-doneSP} SP</span></div>`;
+
+  document.getElementById('storyList').innerHTML = d.stories.length === 0
+    ? '<p class="text-gray-500 text-sm text-center py-4">ストーリーを追加してください</p>'
+    : d.stories.map(s => `
+    <div class="flex items-center gap-3 bg-gray-700 rounded-lg px-3 py-2">
+      <span class="text-xs font-bold bg-cyan-900 text-cyan-300 px-2 py-0.5 rounded">${s.points}SP</span>
+      <span class="flex-1 text-sm">${s.title}</span>
+      <select class="text-xs bg-gray-800 rounded px-2 py-1 ${STATUS_COLORS[s.status]}" aria-label="ステータス変更"
+        onchange="setStatus(${s.id},this.value)">
+        ${Object.entries(STATUS_LABELS).map(([v,l])=>`<option value="${v}" ${v===s.status?'selected':''}>${l}</option>`).join('')}
+      </select>
+      <button onclick="removeStory(${s.id})" class="text-gray-500 hover:text-red-400 ml-1" aria-label="削除">✕</button>
+    </div>`).join('');
+}
+
+function exportMd() {
+  const cap = Math.round(d.velocity * d.capacity / 100);
+  const totalSP = d.stories.reduce((s,st)=>s+st.points,0);
+  let md = `# ${d.sprintName}\n\n`;
+  md += `**期間**: ${d.startDate||'未設定'} 〜 ${d.endDate||'未設定'}\n`;
+  md += `**ベロシティ**: ${d.velocity} SP | **容量**: ${cap} SP | **計画SP**: ${totalSP} SP\n\n`;
+  md += `## バックログ\n\n`;
+  md += `| ストーリー | SP | ステータス |\n|---|---|---|\n`;
+  d.stories.forEach(s => {
+    md += `| ${s.title} | ${s.points} | ${STATUS_LABELS[s.status]} |\n`;
+  });
+  document.getElementById('mdOutput').value = md;
+  document.getElementById('exportArea').classList.remove('hidden');
+}
+
+// init
+if (d.stories.length === 0) {
+  d.stories = [
+    { id:1, title:'ユーザー認証機能', points:8, status:'done' },
+    { id:2, title:'ダッシュボード画面', points:13, status:'doing' },
+    { id:3, title:'通知メール送信', points:5, status:'todo' },
+    { id:4, title:'CSVエクスポート', points:3, status:'todo' },
+  ];
+  d.startDate = new Date().toISOString().slice(0,10);
+  const end = new Date(); end.setDate(end.getDate()+13);
+  d.endDate = end.toISOString().slice(0,10);
+  save();
+}
+render();
+</script>
+</body>
+</html>
